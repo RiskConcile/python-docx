@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import TYPE_CHECKING, Any, Callable, Sequence, Type, TypeVar
 
@@ -17,6 +18,17 @@ from docx.shared import lazyproperty
 if TYPE_CHECKING:
     from docx.enum.base import BaseXmlEnum
     from docx.oxml.simpletypes import BaseSimpleType
+
+
+@functools.lru_cache(maxsize=1024)
+def _compiled_xpath(xpath_str: str) -> etree.XPath:
+    """Compiled `etree.XPath` for `xpath_str`, using the standard Open XML `nsmap`.
+
+    `_Element.xpath()` recompiles its expression on every call, which dominates the
+    cost of hot paths like `Paragraph.text`. The cache is bounded because some
+    expressions are built at runtime and embed ids (e.g. comment or style ids).
+    """
+    return etree.XPath(xpath_str, namespaces=nsmap)
 
 
 def serialize_for_reading(element: ElementBase):
@@ -689,7 +701,7 @@ class BaseOxmlElement(etree.ElementBase, metaclass=MetaOxmlElement):
 
         Provides standard Open XML namespace mapping (`nsmap`) in centralized location.
         """
-        return super().xpath(xpath_str, namespaces=nsmap)
+        return _compiled_xpath(xpath_str)(self)
 
     @property
     def _nsptag(self) -> str:
