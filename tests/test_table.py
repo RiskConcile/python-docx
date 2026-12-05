@@ -286,6 +286,24 @@ class DescribeTable:
             for idx in matching_idxs[1:]:
                 assert cells[idx] is cells[comparator_idx]
 
+    @pytest.mark.parametrize("snippet_idx", [0, 1, 2, 3, 4])
+    def it_returns_the_same_cell_as_the_full_cell_grid(self, snippet_idx: int, document_: Mock):
+        tbl_xml = snippet_seq("tbl-cells")[snippet_idx]
+        table = Table(cast(CT_Tbl, parse_xml(tbl_xml)), document_)
+        cells = table._cells
+        col_count = table._column_count
+        row_count = len(cells) // col_count
+
+        # -- includes negative and out-of-range indices, which index the full grid --
+        for row_idx in range(-row_count - 1, row_count + 1):
+            for col_idx in range(-1, col_count + 1):
+                cell_idx = col_idx + row_idx * col_count
+                if -len(cells) <= cell_idx < len(cells):
+                    assert table.cell(row_idx, col_idx)._tc is cells[cell_idx]._tc
+                else:
+                    with pytest.raises(IndexError):
+                        table.cell(row_idx, col_idx)
+
     def it_knows_its_column_count_to_help(self, document_: Mock):
         tbl_cxml = "w:tbl/w:tblGrid/(w:gridCol,w:gridCol,w:gridCol)"
         expected_value = 3

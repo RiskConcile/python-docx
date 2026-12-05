@@ -42,4 +42,4 @@ class CT_Hyperlink(BaseOxmlElement):
 
         `CT_Hyperlink` stores the hyperlink-text as one or more `w:r` children.
         """
-        return "".join(r.text for r in self.xpath("w:r"))
+        return "".join(r.text for r in self.r_lst)

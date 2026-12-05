@@ -148,8 +148,8 @@ class BaseAttribute:
         # -- assign unconditionally to overwrite element name definition --
         setattr(self._element_cls, self._prop_name, property_)
 
-    @property
-    def _clark_name(self):
+    @lazyproperty
+    def _clark_name(self) -> str:
         if ":" in self._attr_name:
             return qn(self._attr_name)
         return self._attr_name
@@ -196,13 +196,19 @@ class OptionalAttribute(BaseAttribute):
     ) -> Callable[[BaseOxmlElement], Any | None]:
         """Function suitable for `__get__()` method on attribute property descriptor."""
 
+        clark_name, default, from_xml = (
+            self._clark_name,
+            self._default,
+            self._simple_type.from_xml,
+        )
+
         def get_attr_value(
             obj: BaseOxmlElement,
         ) -> Any | None:
-            attr_str_value = obj.get(self._clark_name)
+            attr_str_value = obj.get(clark_name)
             if attr_str_value is None:
-                return self._default
-            return self._simple_type.from_xml(attr_str_value)
+                return default
+            return from_xml(attr_str_value)
 
         get_attr_value.__doc__ = self._docstring
         return get_attr_value
@@ -211,17 +217,19 @@ class OptionalAttribute(BaseAttribute):
     def _setter(self) -> Callable[[BaseOxmlElement, Any], None]:
         """Function suitable for `__set__()` method on attribute property descriptor."""
 
+        clark_name, default, to_xml = self._clark_name, self._default, self._simple_type.to_xml
+
         def set_attr_value(obj: BaseOxmlElement, value: Any | None):
-            if value is None or value == self._default:
-                if self._clark_name in obj.attrib:
-                    del obj.attrib[self._clark_name]
+            if value is None or value == default:
+                if clark_name in obj.attrib:
+                    del obj.attrib[clark_name]
                 return
-            str_value = self._simple_type.to_xml(value)
+            str_value = to_xml(value)
             if str_value is None:
-                if self._clark_name in obj.attrib:
-                    del obj.attrib[self._clark_name]
+                if clark_name in obj.attrib:
+                    del obj.attrib[clark_name]
                 return
-            obj.set(self._clark_name, str_value)
+            obj.set(clark_name, str_value)
 
         return set_attr_value
 
@@ -249,13 +257,15 @@ class RequiredAttribute(BaseAttribute):
     def _getter(self) -> Callable[[BaseOxmlElement], Any]:
         """function object suitable for "get" side of attr property descriptor."""
 
+        clark_name, from_xml = self._clark_name, self._simple_type.from_xml
+
         def get_attr_value(obj: BaseOxmlElement) -> Any | None:
-            attr_str_value = obj.get(self._clark_name)
+            attr_str_value = obj.get(clark_name)
             if attr_str_value is None:
                 raise InvalidXmlError(
                     "required '%s' attribute not present on element %s" % (self._attr_name, obj.tag)
                 )
-            return self._simple_type.from_xml(attr_str_value)
+            return from_xml(attr_str_value)
 
         get_attr_value.__doc__ = self._docstring
         return get_attr_value
@@ -264,11 +274,13 @@ class RequiredAttribute(BaseAttribute):
     def _setter(self) -> Callable[[BaseOxmlElement, Any], None]:
         """function object suitable for "set" side of attribute property descriptor."""
 
+        clark_name, to_xml = self._clark_name, self._simple_type.to_xml
+
         def set_attr_value(obj: BaseOxmlElement, value: Any):
-            str_value = self._simple_type.to_xml(value)
+            str_value = to_xml(value)
             if str_value is None:
                 raise ValueError(f"cannot assign {value} to this required attribute")
-            obj.set(self._clark_name, str_value)
+            obj.set(clark_name, str_value)
 
         return set_attr_value
 
@@ -293,13 +305,13 @@ class _BaseChildElement:
     def _add_adder(self):
         """Add an ``_add_x()`` method to the element class for this child element."""
 
+        new_method_name, insert_method_name = self._new_method_name, self._insert_method_name
+
         def _add_child(obj: BaseOxmlElement, **attrs: Any):
-            new_method = getattr(obj, self._new_method_name)
-            child = new_method()
+            child = getattr(obj, new_method_name)()
             for key, value in attrs.items():
                 setattr(child, key, value)
-            insert_method = getattr(obj, self._insert_method_name)
-            insert_method(child)
+            getattr(obj, insert_method_name)(child)
             return child
 
         _add_child.__doc__ = (
@@ -328,8 +340,10 @@ class _BaseChildElement:
     def _add_inserter(self):
         """Add an ``_insert_x()`` method to the element class for this child element."""
 
+        successors = self._successors
+
         def _insert_child(obj: BaseOxmlElement, child: BaseOxmlElement):
-            obj.insert_element_before(child, *self._successors)
+            obj.insert_element_before(child, *successors)
             return child
 
         _insert_child.__doc__ = (
@@ -352,10 +366,10 @@ class _BaseChildElement:
     def _add_public_adder(self):
         """Add a public ``add_x()`` method to the parent element class."""
 
+        add_method_name = self._add_method_name
+
         def add_child(obj: BaseOxmlElement):
-            private_add_method = getattr(obj, self._add_method_name)
-            child = private_add_method()
-            return child
+            return getattr(obj, add_method_name)()
 
         add_child.__doc__ = (
             "Add a new ``<%s>`` child element unconditionally, inserted in t"
@@ -375,8 +389,10 @@ class _BaseChildElement:
         """Callable that creates an empty element of the right type, with no attrs."""
         from docx.oxml.parser import OxmlElement
 
+        nsptagname = self._nsptagname
+
         def new_child_element(obj: BaseOxmlElement):
-            return OxmlElement(self._nsptagname)
+            return OxmlElement(nsptagname)
 
         return new_child_element
 
@@ -389,8 +405,10 @@ class _BaseChildElement:
         if not present.
         """
 
+        clark_name = qn(self._nsptagname)
+
         def get_child_element(obj: BaseOxmlElement):
-            return obj.find(qn(self._nsptagname))
+            return obj.find(clark_name)
 
         get_child_element.__doc__ = (
             "``<%s>`` child element or |None| if not present." % self._nsptagname
@@ -406,8 +424,10 @@ class _BaseChildElement:
         """Return a function object suitable for the "get" side of a list property
         descriptor."""
 
+        clark_name = qn(self._nsptagname)
+
         def get_child_element_list(obj: BaseOxmlElement):
-            return obj.findall(qn(self._nsptagname))
+            return obj.findall(clark_name)
 
         get_child_element_list.__doc__ = (
             "A list containing each of the ``<%s>`` child elements, in the o"
@@ -508,8 +528,10 @@ class OneAndOnlyOne(_BaseChildElement):
         """Return a function object suitable for the "get" side of the property
         descriptor."""
 
+        clark_name = qn(self._nsptagname)
+
         def get_child_element(obj: BaseOxmlElement):
-            child = obj.find(qn(self._nsptagname))
+            child = obj.find(clark_name)
             if child is None:
                 raise InvalidXmlError(
                     "required ``<%s>`` child element not present" % self._nsptagname
@@ -566,11 +588,12 @@ class ZeroOrOne(_BaseChildElement):
         """Add a ``get_or_add_x()`` method to the element class for this child
         element."""
 
+        prop_name, add_method_name = self._prop_name, self._add_method_name
+
         def get_or_add_child(obj: BaseOxmlElement):
-            child = getattr(obj, self._prop_name)
+            child = getattr(obj, prop_name)
             if child is None:
-                add_method = getattr(obj, self._add_method_name)
-                child = add_method()
+                child = getattr(obj, add_method_name)()
             return child
 
         get_or_add_child.__doc__ = (
@@ -666,9 +689,31 @@ class BaseOxmlElement(etree.ElementBase, metaclass=MetaOxmlElement):
         )
 
     def first_child_found_in(self, *tagnames: str) -> _Element | None:
-        """First child with tag in `tagnames`, or None if not found."""
-        for tagname in tagnames:
-            child = self.find(qn(tagname))
+        """First child with tag in `tagnames`, or None if not found.
+
+        `tagnames` is searched in order, so the first child having `tagnames[0]` wins over
+        any child having a later tagname, regardless of their document order.
+        """
+        if len(tagnames) <= 3:
+            for tagname in tagnames:
+                child = self.find(qn(tagname))
+                if child is not None:
+                    return child
+            return None
+
+        # -- Long successor lists (e.g. `w:rPr` has ~40) would cost one `find()` scan per
+        # -- tagname. Instead, walk the (usually few) children once, recording the first
+        # -- child for each tag, then pick by `tagnames` priority. Same result.
+        first_tag = qn(tagnames[0])
+        first_by_tag: dict[Any, _Element] = {}
+        for child in self.iterchildren():
+            tag = child.tag
+            if tag == first_tag:
+                return child
+            if tag not in first_by_tag:
+                first_by_tag[tag] = child
+        for tagname in tagnames[1:]:
+            child = first_by_tag.get(qn(tagname))
             if child is not None:
                 return child
         return None
@@ -696,12 +741,16 @@ class BaseOxmlElement(etree.ElementBase, metaclass=MetaOxmlElement):
         """
         return serialize_for_reading(self)
 
-    def xpath(self, xpath_str: str) -> Any:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def xpath(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self, xpath_str: str, **variables: Any
+    ) -> Any:
         """Override of `lxml` _Element.xpath() method.
 
         Provides standard Open XML namespace mapping (`nsmap`) in centralized location.
+        `variables` are bound to `$name` references in `xpath_str`, which keeps the
+        expression constant (and so cached) when it depends on a runtime value.
         """
-        return _compiled_xpath(xpath_str)(self)
+        return _compiled_xpath(xpath_str)(self, **variables)
 
     @property
     def _nsptag(self) -> str:

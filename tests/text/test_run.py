@@ -362,6 +362,9 @@ class DescribeRun:
             ("abc\tdef", 'w:r/(w:t"abc", w:tab, w:t"def")'),
             ("abc\ndef", 'w:r/(w:t"abc", w:br,  w:t"def")'),
             ("abc\rdef", 'w:r/(w:t"abc", w:br,  w:t"def")'),
+            ("", "w:r"),
+            ("\tabc\n", 'w:r/(w:tab, w:t"abc", w:br)'),
+            ("\t\t", "w:r/(w:tab, w:tab)"),
         ],
     )
     def it_can_replace_the_text_it_contains(
