@@ -20,6 +20,11 @@ if TYPE_CHECKING:
 # ------------------------------------------------------------------------------------
 # Run-level elements
 
+# -- child elements of `w:r` that contribute to its text, in any order --
+_RUN_TEXT_TAGS = tuple(
+    qn(tag) for tag in ("w:br", "w:cr", "w:noBreakHyphen", "w:ptab", "w:t", "w:tab")
+)
+
 
 class CT_R(BaseOxmlElement):
     """`<w:r>` element, containing the properties and text for a run."""
@@ -133,9 +138,7 @@ class CT_R(BaseOxmlElement):
         Inner-content child elements like `w:tab` are translated to their text
         equivalent.
         """
-        return "".join(
-            str(e) for e in self.xpath("w:br | w:cr | w:noBreakHyphen | w:ptab | w:t | w:tab")
-        )
+        return "".join(str(e) for e in self.iterchildren(*_RUN_TEXT_TAGS))
 
     @text.setter
     def text(self, text: str):  # pyright: ignore[reportIncompatibleMethodOverride]
@@ -280,6 +283,11 @@ class _RunContentAppender:
 
     def add_text(self, text: str):
         """Append inner-content elements for `text` to the `w:r` element."""
+        # -- fast path: text with no tab or line-break characters is a single `w:t` --
+        if "\t" not in text and "\n" not in text and "\r" not in text:
+            if text:
+                self._r.add_t(text)
+            return
         for char in text:
             self.add_char(char)
         self.flush()

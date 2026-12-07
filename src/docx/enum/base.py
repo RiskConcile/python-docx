@@ -30,6 +30,10 @@ class BaseEnum(int, enum.Enum):
         return f"{self.name} ({self.value})"
 
 
+# -- per-enum-class map of XML value to member, built on first `from_xml()` call --
+_XML_VALUE_LOOKUPS: Dict[type, Dict[Any, Any]] = {}
+
+
 class BaseXmlEnum(int, enum.Enum):
     """Base class for Enums that also map XML attr values.
 
@@ -60,7 +64,13 @@ class BaseXmlEnum(int, enum.Enum):
             WD_PARAGRAPH_ALIGNMENT.CENTER
 
         """
-        member = next((member for member in cls if member.xml_value == xml_value), None)
+        if cls not in _XML_VALUE_LOOKUPS:
+            lookup: Dict[Any, Any] = {}
+            # -- first member wins when two share an XML value, as with a linear scan --
+            for m in cls:
+                lookup.setdefault(m.xml_value, m)
+            _XML_VALUE_LOOKUPS[cls] = lookup
+        member = _XML_VALUE_LOOKUPS[cls].get(xml_value)
         if member is None:
             raise ValueError(f"{cls.__name__} has no XML mapping for '{xml_value}'")
         return member

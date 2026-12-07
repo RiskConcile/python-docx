@@ -64,6 +64,26 @@ class DescribeBaseXmlEnum:
             SomeXmlAttr.from_xml("baz")
 
 
+class DuplicateXmlAttr(BaseXmlEnum):
+    """Two members share an XML value; the first one defined wins on `from_xml()`."""
+
+    FIRST = (1, "foo", "First member mapping 'foo'.")
+    SECOND = (2, "foo", "Second member mapping 'foo'.")
+
+
+class DescribeBaseXmlEnumFromXml:
+    """Unit-test suite for `BaseXmlEnum.from_xml()` member lookup."""
+
+    def it_returns_the_first_member_when_two_share_an_XML_value(self):
+        assert DuplicateXmlAttr.from_xml("foo") is DuplicateXmlAttr.FIRST
+
+    def it_keeps_lookups_separate_for_each_enum_class(self):
+        assert SomeXmlAttr.from_xml("foo") is SomeXmlAttr.FOO
+        assert DuplicateXmlAttr.from_xml("foo") is DuplicateXmlAttr.FIRST
+        with pytest.raises(ValueError, match="DuplicateXmlAttr has no XML mapping for 'bar'"):
+            DuplicateXmlAttr.from_xml("bar")
+
+
 class DescribeBaseXmlEnumMembers:
     """Unit-test suite for `docx.enum.base.BaseXmlEnum`."""
 

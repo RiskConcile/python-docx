@@ -21,6 +21,7 @@ from docx.oxml.xmlchemy import (
 )
 
 from ..unitdata import BaseBuilder
+from ..unitutil.cxml import element
 from .unitdata.text import a_b, a_u, an_i, an_rPr
 
 
@@ -28,6 +29,32 @@ class DescribeBaseOxmlElement:
     def it_can_find_the_first_of_its_children_named_in_a_sequence(self, first_fixture):
         element, tagnames, matching_child = first_fixture
         assert element.first_child_found_in(*tagnames) is matching_child
+
+    @pytest.mark.parametrize(
+        ("rPr_cxml", "tagnames", "expected_tag"),
+        [
+            # -- tagname order wins over document order --
+            ("w:rPr/(w:sz,w:i,w:b,w:color)", ("w:u", "w:color", "w:b", "w:i"), "w:color"),
+            ("w:rPr/(w:sz,w:i,w:b,w:color)", ("w:b", "w:color", "w:i", "w:sz"), "w:b"),
+            ("w:rPr/(w:sz,w:i,w:b,w:color)", ("w:u", "w:strike", "w:sz", "w:i"), "w:sz"),
+            ("w:rPr/(w:sz,w:i,w:b,w:color)", ("w:u", "w:strike", "w:dstrike", "w:vanish"), None),
+            ("w:rPr", ("w:u", "w:strike", "w:dstrike", "w:vanish"), None),
+        ],
+    )
+    def it_can_find_the_first_child_named_in_a_long_sequence(
+        self, rPr_cxml: str, tagnames: tuple[str, ...], expected_tag: str | None
+    ):
+        rPr = element(rPr_cxml)
+        expected = rPr.find(qn(expected_tag)) if expected_tag else None
+
+        assert rPr.first_child_found_in(*tagnames) is expected
+
+    def it_returns_the_first_of_duplicate_children_from_a_long_sequence(self):
+        rPr = element("w:rPr/(w:b,w:i{w:val=0},w:i{w:val=1})")
+
+        child = rPr.first_child_found_in("w:u", "w:strike", "w:dstrike", "w:i")
+
+        assert child is rPr[1]
 
     def it_can_insert_an_element_before_named_successors(self, insert_fixture):
         element, child, tagnames, expected_xml = insert_fixture

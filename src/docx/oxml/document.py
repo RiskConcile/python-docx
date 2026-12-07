@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, List
+from typing import TYPE_CHECKING, Callable, List, TypeVar
 
+from docx.oxml.ns import qn
 from docx.oxml.section import CT_SectPr
 from docx.oxml.xmlchemy import BaseOxmlElement, ZeroOrMore, ZeroOrOne
 
 if TYPE_CHECKING:
     from docx.oxml.table import CT_Tbl
     from docx.oxml.text.paragraph import CT_P
+
+_T = TypeVar("_T", bound=BaseOxmlElement)
 
 
 class CT_Document(BaseOxmlElement):
@@ -40,13 +43,32 @@ class CT_Body(BaseOxmlElement):
     p_lst: List[CT_P]
     tbl_lst: List[CT_Tbl]
 
-    _insert_tbl: Callable[[CT_Tbl], CT_Tbl]
-
     p = ZeroOrMore("w:p", successors=("w:sectPr",))
     tbl = ZeroOrMore("w:tbl", successors=("w:sectPr",))
     sectPr: CT_SectPr | None = ZeroOrOne(  # pyright: ignore[reportAssignmentType]
         "w:sectPr", successors=()
     )
+
+    def _insert_p(self, p: CT_P) -> CT_P:
+        return self._insert_before_sectPr(p)
+
+    def _insert_tbl(self, tbl: CT_Tbl) -> CT_Tbl:
+        return self._insert_before_sectPr(tbl)
+
+    def _insert_before_sectPr(self, elm: _T) -> _T:
+        """Insert `elm` before the `w:sectPr` child, or append it when there is none.
+
+        The body-level `w:sectPr` is always the last child, so check that first. The
+        generic `insert_element_before()` scans every child to find it, which makes
+        building a long document quadratic. Note `len(self)` also walks all children in
+        lxml, so don't use it as an emptiness guard here.
+        """
+        last = next(self.iterchildren(reversed=True), None)
+        if last is not None and last.tag == qn("w:sectPr"):
+            last.addprevious(elm)
+            return elm
+        self.insert_element_before(elm, "w:sectPr")
+        return elm
 
     def add_section_break(self) -> CT_SectPr:
         """Return `w:sectPr` element for new section added at end of document.

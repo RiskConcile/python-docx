@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from docx.enum.style import WD_STYLE_TYPE
+from docx.oxml.ns import qn
 from docx.oxml.simpletypes import ST_DecimalNumber, ST_OnOff, ST_String
 from docx.oxml.xmlchemy import (
     BaseOxmlElement,
@@ -54,7 +57,7 @@ class CT_LatentStyles(BaseOxmlElement):
 
     def get_by_name(self, name):
         """Return the `w:lsdException` child having `name`, or |None| if not found."""
-        found = self.xpath('w:lsdException[@w:name="%s"]' % name)
+        found = self.xpath("w:lsdException[@w:name=$name]", name=name)
         if not found:
             return None
         return found[0]
@@ -290,10 +293,11 @@ class CT_Styles(BaseOxmlElement):
         style.name_val = name
         return style
 
-    def default_for(self, style_type):
+    def default_for(self, style_type: WD_STYLE_TYPE) -> CT_Style | None:
         """Return `w:style[@w:type="*{style_type}*][-1]` or |None| if not found."""
+        # -- check `.default` first; few styles have it, so most skip the enum decode --
         default_styles_for_type = [
-            s for s in self._iter_styles() if s.type == style_type and s.default
+            s for s in self._iter_styles() if s.default and s.type == style_type
         ]
         if not default_styles_for_type:
             return None
@@ -305,16 +309,21 @@ class CT_Styles(BaseOxmlElement):
 
         |None| if not found.
         """
-        xpath = f'w:style[@w:styleId="{styleId}"]'
-        return next(iter(self.xpath(xpath)), None)
+        # -- ElementPath `find()` is much faster than XPath here, but can't express a
+        # -- value containing a double-quote; use an XPath variable for that case.
+        if '"' not in styleId:
+            return cast(
+                "CT_Style | None",
+                self.find(f'{qn("w:style")}[@{qn("w:styleId")}="{styleId}"]'),
+            )
+        return next(iter(self.xpath("w:style[@w:styleId=$styleId]", styleId=styleId)), None)
 
     def get_by_name(self, name: str) -> CT_Style | None:
         """`w:style` child with `w:name` grandchild having value `name`.
 
         |None| if not found.
         """
-        xpath = 'w:style[w:name/@w:val="%s"]' % name
-        return next(iter(self.xpath(xpath)), None)
+        return next(iter(self.xpath("w:style[w:name/@w:val=$name]", name=name)), None)
 
     def _iter_styles(self):
         """Generate each of the `w:style` child elements in document order."""

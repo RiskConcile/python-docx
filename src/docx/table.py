@@ -102,7 +102,12 @@ class Table(StoryChild):
         (0, 0) is the top, left-most cell.
         """
         cell_idx = col_idx + (row_idx * self._column_count)
-        return self._cells[cell_idx]
+        if cell_idx < 0:
+            return self._cells[cell_idx]
+        # -- stop building the layout-grid once the requested cell is reached; building
+        # -- all cells on each call makes a full-table `.cell()` sweep quadratic.
+        cells = self._iter_cells_through(cell_idx)
+        return cells[cell_idx]
 
     def column_cells(self, column_idx: int) -> list[_Cell]:
         """Sequence of cells in the column at `column_idx` in this table."""
@@ -181,6 +186,13 @@ class Table(StoryChild):
         If the table contains a span, one or more |_Cell| object references are
         repeated.
         """
+        return self._iter_cells_through(None)
+
+    def _iter_cells_through(self, last_idx: int | None) -> list[_Cell]:
+        """Layout-grid cells in order, built only as far as index `last_idx`.
+
+        All cells are built when `last_idx` is |None| or beyond the last cell.
+        """
         col_count = self._column_count
         cells: list[_Cell] = []
         for tc in self._tbl.iter_tcs():
@@ -191,6 +203,8 @@ class Table(StoryChild):
                     cells.append(cells[-1])
                 else:
                     cells.append(_Cell(tc, self))
+                if last_idx is not None and len(cells) > last_idx:
+                    return cells
         return cells
 
     @property
